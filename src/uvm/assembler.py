@@ -5,6 +5,8 @@ from pathlib import Path
 import sys
 
 from .instructions import FIELD_NAMES, Instruction, Opcode
+from .machine_code import encode, format_bytes
+from .output import check_output_path, output_file
 
 
 def _parse_operand(text: str) -> int:
@@ -49,20 +51,25 @@ def format_fields(instruction: Instruction) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Прочитать файл и вывести поля команд в режиме тестирования."""
+    """Ассемблировать файл и вывести число команд и контрольные байты."""
     parser = argparse.ArgumentParser(description="Ассемблер УВМ, вариант 12")
     parser.add_argument("-i", "--input", required=True, type=Path)
     parser.add_argument("-o", "--output", required=True, type=Path)
     parser.add_argument("-t", "--test", action="store_true")
     args = parser.parse_args(argv)
     try:
+        check_output_path(args.input, args.output)
         program = assemble(args.input.read_text(encoding="utf-8"))
+        encoded = [encode(instruction) for instruction in program]
+        with output_file(args.output, "wb") as stream:
+            stream.write(b"".join(encoded))
     except (OSError, ValueError) as error:
         print(f"{args.input}: {error}", file=sys.stderr)
         return 1
     if args.test:
-        for instruction in program:
-            print(format_fields(instruction))
+        for machine_code in encoded:
+            print(format_bytes(machine_code))
+    print(f"Ассемблировано команд: {len(program)}")
     return 0
 
 
