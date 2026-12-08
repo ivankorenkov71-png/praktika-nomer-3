@@ -47,7 +47,8 @@ def assemble(source: str) -> list[Instruction]:
 def format_fields(instruction: Instruction) -> str:
     """Представить поля A–D в формате из сборника."""
     values = (int(instruction.opcode), *instruction.operands)
-    return ", ".join(f"{key}={value}" for key, value in zip(FIELD_NAMES, values))
+    fields = zip(FIELD_NAMES, values)
+    return ", ".join(f"{key}={value}" for key, value in fields)
 
 
 def main(argv: list[str] | None = None) -> int:

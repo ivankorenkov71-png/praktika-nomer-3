@@ -1,11 +1,13 @@
 """Сквозные проверки интерфейсов командной строки УВМ."""
 
+import csv
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
 
+from test_interpreter import COPY
 from test_machine_code import EXPECTED_CODE, SPEC
 
 
@@ -56,3 +58,63 @@ class AssemblerCliTests(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             self.assertIn("строка 1", result.stderr)
             self.assertEqual(output.read_bytes(), b"old")
+
+
+class InterpreterCliTests(unittest.TestCase):
+    """Проверить разбор аргументов и фактическое содержимое CSV."""
+
+    def test_copy_assembly_to_csv(self):
+        """Диапазон вывода включает обе границы и начальные нули."""
+        with tempfile.TemporaryDirectory() as folder:
+            program = Path(folder) / "copy.bin"
+            dump = Path(folder) / "copy.csv"
+            assembled = run_cli(
+                "assembler", "-i", str(COPY), "-o", str(program),
+            )
+            self.assertEqual(assembled.returncode, 0, assembled.stderr)
+            result = run_cli(
+                "interpreter", "-i", str(program), "-o", str(dump),
+                "--range", "199:205",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            with dump.open(encoding="utf-8", newline="") as stream:
+                self.assertEqual(
+                    list(csv.reader(stream)),
+                    [
+                        ["address", "value"],
+                        ["199", "0"], ["200", "11"], ["201", "22"],
+                        ["202", "0"], ["203", "44"], ["204", "55"],
+                        ["205", "0"],
+                    ],
+                )
+
+    def test_invalid_ranges_do_not_create_output(self):
+        """Отклоняются обратный диапазон, отрицательные и лишние адреса."""
+        with tempfile.TemporaryDirectory() as folder:
+            binary = Path(folder) / "empty.bin"
+            dump = Path(folder) / "data.csv"
+            binary.write_bytes(b"")
+            for address_range in ("5:4", "0:4294967296", "-1:2", "7"):
+                with self.subTest(address_range=address_range):
+                    result = run_cli(
+                        "interpreter", "-i", str(binary), "-o", str(dump),
+                        f"--range={address_range}",
+                    )
+                    self.assertEqual(result.returncode, 2)
+                    self.assertFalse(dump.exists())
+
+    def test_failed_execution_preserves_last_dump(self):
+        """Битая программа не заменяет предыдущий дамп."""
+        with tempfile.TemporaryDirectory() as folder:
+            binary = Path(folder) / "bad.bin"
+            dump = Path(folder) / "data.csv"
+            binary.write_bytes(bytes.fromhex("12"))
+            dump.write_text("address,value\n0,100\n", encoding="utf-8")
+            result = run_cli(
+                "interpreter", "-i", str(binary), "-o", str(dump), "-r", "0:0",
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("неполная команда", result.stderr)
+            self.assertEqual(
+                dump.read_text(encoding="utf-8"), "address,value\n0,100\n"
+            )

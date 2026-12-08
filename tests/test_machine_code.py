@@ -4,7 +4,7 @@ from pathlib import Path
 import unittest
 
 from uvm.assembler import assemble
-from uvm.machine_code import encode, format_bytes
+from uvm.machine_code import decode, encode, format_bytes
 
 SPEC = Path(__file__).resolve().parents[1] / "examples" / "spec.asm"
 
@@ -38,3 +38,28 @@ class MachineCodeTests(unittest.TestCase):
         self.assertEqual(
             format_bytes(bytes.fromhex("00 04 AB")), "0x00, 0x04, 0xAB"
         )
+
+    def test_decode_stream_of_different_lengths(self):
+        """Смещение берётся из фактической длины каждой команды."""
+        program = assemble(SPEC.read_text(encoding="utf-8"))
+        stream = bytes.fromhex(" ".join(EXPECTED_CODE))
+        offset = 0
+        for expected in program:
+            actual, offset = decode(stream, offset)
+            self.assertEqual(actual, expected)
+        self.assertEqual(offset, len(stream))
+
+    def test_decode_rejects_malformed_code(self):
+        """Неизвестный код, обрезанные команды и свободные биты выявляются."""
+        cases = [
+            (bytes.fromhex("00"), "неизвестный код"),
+            (bytes.fromhex("12"), "неполная команда"),
+            (
+                bytes.fromhex("12 00 00 00 00 00 00 00 80"),
+                "ненулевые резервные биты",
+            ),
+        ]
+        for stream, message in cases:
+            with self.subTest(stream=stream):
+                with self.assertRaisesRegex(ValueError, f"байт 0: {message}"):
+                    decode(stream, 0)
